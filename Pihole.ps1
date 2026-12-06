@@ -31,6 +31,9 @@
 .PARAMETER Blocklist
     Lite mode only: path to a custom domain list (one per line) instead of the embedded one.
 
+.PARAMETER ExportDomains
+    Only save the domain list (Domains-Lite.txt or Domains-Full.txt, one per line, next to the script)
+    and exit. No DNS lookups, no routes, no Administrator needed. Use it to feed Pac\Update-Pac.ps1.
 .PARAMETER IncludeSharedCdn
     Do not skip IPs in Cloudflare/Google/Fastly ranges. These are shared with legitimate sites,
     and blocking them breaks large parts of the web. Off by default.
@@ -50,7 +53,8 @@ param (
     [switch]$Schedule,
     [int]$MaxDomains = 0,
     [string]$Blocklist,
-    [switch]$IncludeSharedCdn
+    [switch]$IncludeSharedCdn,
+    [switch]$ExportDomains
 )
 
 $ErrorActionPreference = 'Stop'
@@ -656,6 +660,13 @@ function Register-UpdateTask {
 
 # ---------------------------------------------------------------- main
 
+if ($ExportDomains) {
+    $domains = if ($Mode -eq 'Lite') { @(Get-LiteDomains) } else { @(Get-FilterDomains) }
+    $file = Join-Path $Root "Domains-$Mode.txt"
+    [IO.File]::WriteAllLines($file, [string[]]@($domains | Sort-Object -Unique), [Text.Encoding]::ASCII)
+    Write-Log "Wrote $file ($($domains.Count) domains)" 'OK'
+    exit 0
+}
 if (-not $GenerateReg -and -not (Test-Admin)) {
     Write-Host 'Run this script as Administrator (or use -GenerateReg).' -ForegroundColor Red
     exit 1
