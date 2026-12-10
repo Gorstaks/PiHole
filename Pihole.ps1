@@ -31,6 +31,9 @@
 .PARAMETER Blocklist
     Lite mode only: path to a custom domain list (one per line) instead of the embedded one.
 
+.PARAMETER ExportDomains
+    Only save the domain list (Domains-Lite.txt or Domains-Full.txt, one per line, next to the script)
+    and exit. No DNS lookups, no routes, no Administrator needed. Use it to feed Pac\Update-Pac.ps1.
 .PARAMETER IncludeSharedCdn
     Do not skip IPs in Cloudflare/Google/Fastly ranges. These are shared with legitimate sites,
     and blocking them breaks large parts of the web. Off by default.
@@ -50,7 +53,8 @@ param (
     [switch]$Schedule,
     [int]$MaxDomains = 0,
     [string]$Blocklist,
-    [switch]$IncludeSharedCdn
+    [switch]$IncludeSharedCdn,
+    [switch]$ExportDomains
 )
 
 $ErrorActionPreference = 'Stop'
@@ -508,20 +512,35 @@ function Get-LiteDomains {
     $set
 }
 
+# Options that still mean "block the whole domain". Anything else (paths, $script, $image, $popup,
+# $domain=, $cookie=, $redirect=, $csp=, $removeparam=, ...) only applies in some contexts and is skipped.
+$WholeDomainOptions = @('third-party', '3p', 'all', 'important', 'document', 'doc')
+
 function Get-FilterDomains {
     $set = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $allowed = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($url in $FilterLists) {
         try {
             $count = 0
             foreach ($line in ((Get-Url $url) -split "`n")) {
-                if ($line -notmatch '^\|\|([a-z0-9][a-z0-9.\-]*\.[a-z]{2,})\^(.*)$') { continue }
-                # Options like $domain=site.com or $~third-party only apply in some contexts. Skip them.
-                if ($Matches[2] -match 'domain=|~') { continue }
-                if ($set.Add($Matches[1])) { $count++ }
+                $line = $line.Trim()
+                # Exception rules (@@||domain^) mark domains the list authors say must keep working
+                if ($line -match '^@@\|\|([a-z0-9][a-z0-9.\-]*\.[a-z]{2,})\^') { [void]$allowed.Add($Matches[1]); continue }
+                # Only ||domain^ or ||domain^$options, with nothing after ^ except options
+                if ($line -notmatch '^\|\|([a-z0-9][a-z0-9.\-]*\.[a-z]{2,})\^\|?(?:\$(.+))?$') { continue }
+                $domain = $Matches[1]
+                if ($Matches[2]) {
+                    $opts = @($Matches[2].Split(',') | ForEach-Object { $_.Trim().ToLower() })
+                    if (@($opts | Where-Object { $WholeDomainOptions -notcontains $_ }).Count -gt 0) { continue }
+                }
+                if ($set.Add($domain)) { $count++ }
             }
             Write-Log "$count new domains from $url"
         } catch { Write-Log "Download failed: $url ($($_.Exception.Message))" 'WARN' }
     }
+    $removed = 0
+    foreach ($d in $allowed) { if ($set.Remove($d)) { $removed++ } }
+    if ($removed) { Write-Log "$removed domains dropped because the lists also allow them (@@ rules)" }
     $set
 }
 
@@ -656,6 +675,13 @@ function Register-UpdateTask {
 
 # ---------------------------------------------------------------- main
 
+if ($ExportDomains) {
+    $domains = if ($Mode -eq 'Lite') { @(Get-LiteDomains) } else { @(Get-FilterDomains) }
+    $file = Join-Path $Root "Domains-$Mode.txt"
+    [IO.File]::WriteAllLines($file, [string[]]@($domains | Sort-Object -Unique), [Text.Encoding]::ASCII)
+    Write-Log "Wrote $file ($($domains.Count) domains)" 'OK'
+    exit 0
+}
 if (-not $GenerateReg -and -not (Test-Admin)) {
     Write-Host 'Run this script as Administrator (or use -GenerateReg).' -ForegroundColor Red
     exit 1
