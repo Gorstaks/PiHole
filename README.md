@@ -1,10 +1,12 @@
 # PiHole for Windows
 
-System-wide ad, tracker and malware blocking for Windows using persistent null routes. No DNS server, proxy, browser extension or background service.
+This project blocks some network destinations by changing Windows routing. It resolves listed domains to IPv4 addresses and installs persistent routes for those addresses. It does not run a Pi-hole DNS server.
+
+**Blocking one address can break several unrelated sites.** A domain can also move to a new address, use IPv6 or follow another route. Check the [limits](#limits) and the removal options in [Parameters](#parameters) before applying a list.
 
 ## How it works
 
-Every domain on a blocklist is resolved to its IPv4 addresses. Each address becomes a persistent route to gateway `0.0.0.0`, so packets to it go nowhere. This affects every program on the machine, regardless of DNS settings, DoH or VPN.
+Every domain on a blocklist is resolved to its IPv4 addresses. Each address becomes a persistent route to gateway `0.0.0.0`, so packets to it go nowhere. Only clients using this resolver see these changes.
 
 Routes are stored in `HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\PersistentRoutes` (the same place `route add -p` writes). Windows loads them at boot.
 
@@ -43,7 +45,7 @@ Threat feeds in Full: Spamhaus DROP, Emerging Threats, Feodo Tracker, CINS Army,
 
 To undo, run `Pihole.ps1 -Remove`.
 
-### Option 2: run the script (fresh IPs, always current)
+### Option 2: run the script (resolve addresses at run time)
 
 Run in an elevated PowerShell:
 
